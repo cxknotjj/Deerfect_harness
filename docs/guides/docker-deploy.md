@@ -180,7 +180,7 @@ IMAGE_REPO=ghcr.io/cxknotjj/deerfect-harness IMAGE_TAG=sha-<旧版本> \
 | `../skills` | `/workspace/skills` | ro | skill 目录，mtime 热重载 |
 | `../tools` | `/workspace/tools` | ro | 声明式 HTTP 工具清单，改完调 `POST /api/capabilities/reload` |
 | `../emojis` | `/workspace/emojis` | rw | 表情图片与映射表（映射表缺失时自动创建） |
-| `../user-profile` | `/workspace/user-profile` | rw | 长期画像，应用写入 |
+| `../user-profile` | `/workspace/user-profile` | ro | 旧画像迁移输入（运行时画像已落 mem0；迁移完成后可只读保留） |
 | `../mcp-config.json` | `/workspace/mcp-config.json` | ro | MCP server 配置，改完 `up -d --force-recreate app` |
 | `./config` | `/workspace/config` | ro | Spring 外置覆盖，改完 `restart app` |
 | `./pg-init` | `/docker-entrypoint-initdb.d` | ro | 仅 pgvector 首次建库时执行 |

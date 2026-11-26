@@ -75,8 +75,11 @@
 | `ScheduleServiceImplTest` | 定时任务扫描 / cron 校验 / 推进 | 19 |
 | `StaleGoalWatchdogTest` | 停滞 Goal 标记 FAILED | 3 |
 | `DataRetentionCleanerTest` | 业务数据保留期（归档分批 / 目标级联删检查点 / 失败不抛） | 5 |
-| `MemoryServiceImplTest` | 显式记忆：同 key 覆盖 / 软删 / 状态判定 / 关键词定位 | 18 |
-| `MemoryRepositoryIntegrationTest` | 显式记忆仓储集成（真实 MySQL：软删 / 过期 / 同 key 覆盖的 SQL 行为） | 8 |
+| `Mem0ClientTest` | mem0 REST 契约（search/add/list/get/update/delete、source 过滤、错误降级） | 11 |
+| `Mem0MemoryServiceTest` | 显式记忆唯一实现（校验 / 同 key 覆盖 / 关闭降级） | 7 |
+| `Mem0UserMemoryStoreTest` | mem0 仓储（metadata 映射 / 状态计算 / 软删 / legacy） | 6 |
+| `Mem0ProfileStoreTest` | 画像视图渲染与确定性 diff（同 key 更新 / 删除 / 无 key 旧条目） | 7 |
+| `Mem0LegacyMemoryImporterTest` | 旧 MySQL/画像文件迁移（legacy_id 幂等 / 空正文 / 仅空画像导入） | 5 |
 
 **Agent 层（调用与编排）**
 
@@ -134,12 +137,13 @@
 | `MarkdownChunkerTest` | 段落感知切分 | 7 |
 | `KnowledgeBm25IndexTest` | BM25 内存索引 | 11 |
 | `KnowledgeDirectoryWatcherTest` | 目录监听自动摄取（防抖） | 7 |
-| `UserProfileServiceTest` | 用户画像增量提炼（消息游标 / 按 key 合并 / 备份恢复 / 降级） | 15 |
+| `UserProfileServiceTest` | 用户画像增量提炼（消息游标 / 按 key 合并 / mem0 同步失败不推进） | 14 |
 | `UserProfileSectionProviderTest` | 画像段注入 | 5 |
 | `RecallHistoryToolsTest` | recall_history 工具（scope / 关键词 / ID / 预算） | 9 |
 | `SessionHistoryArchiveServiceTest` | 归档检索（会话内 / 跨会话 / 排序 / 上限） | 6 |
 | `SessionSummaryServiceTest` | 会话滚动摘要（游标增量合并 / 失败不推进 / 空输出跳过） | 8 |
 | `ExplicitMemorySectionProviderTest` | 显式记忆段注入（角色过滤 / 截断 / 优先级提示） | 6 |
+| `Mem0SectionTest` | 长期记忆段（仅召回 auto / 截断 / 空段 / 插件缺失降级） | 6 |
 
 **工具层**
 

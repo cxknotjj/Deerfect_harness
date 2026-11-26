@@ -83,11 +83,11 @@ public class MemoryTools {
             description = "忘掉一条已记住的事实。优先用 id 精确删除；不确定 id 时传 keyword（标签或正文关键词）定位。"
                     + "keyword 命中多条时不会删除，会返回候选，需让用户确认后再用 id 删除。")
     public String forget(
-            @ToolParam(required = false, description = "记忆 id（list_memories 返回的编号）")
-            Long id,
+            @ToolParam(required = false, description = "记忆 id（list_memories 返回的字符串标识）")
+            String id,
             @ToolParam(required = false, description = "标签或正文关键词（与 id 二选一；命中多条时不删除）")
             String keyword) {
-        if (id != null) {
+        if (id != null && !id.isBlank()) {
             return memoryService.findActive(id)
                     .map(memory -> {
                         memoryService.forget(id);

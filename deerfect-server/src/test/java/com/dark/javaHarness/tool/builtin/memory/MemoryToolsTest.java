@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -43,7 +43,7 @@ class MemoryToolsTest {
     @Test
     void remember_returnsConfirmationWithIdAndKey() {
         when(memoryService.remember("我的车牌是沪A12345", "车牌", "user", "12", null))
-                .thenReturn(memory(7L, "车牌", "我的车牌是沪A12345", null));
+                .thenReturn(memory("7", "车牌", "我的车牌是沪A12345", null));
 
         String reply = tools.remember("我的车牌是沪A12345", "车牌", null, ctx("12"));
 
@@ -58,7 +58,7 @@ class MemoryToolsTest {
     void remember_sameKey_mentionsReplacement() {
         when(memoryService.countActiveByKey("技术栈")).thenReturn(1);
         when(memoryService.remember(any(), any(), any(), any(), any()))
-                .thenReturn(memory(10L, "技术栈", "用户的技术栈是 Rust", null));
+                .thenReturn(memory("10", "技术栈", "用户的技术栈是 Rust", null));
 
         String reply = tools.remember("我的技术栈改成 Rust", "技术栈", null, ctx(null));
 
@@ -69,7 +69,7 @@ class MemoryToolsTest {
     void remember_withExpiry_mentionsDeadline() {
         LocalDateTime expires = LocalDateTime.of(2026, 12, 7, 10, 0);
         when(memoryService.remember(any(), any(), any(), any(), any()))
-                .thenReturn(memory(9L, null, "临时密码 1234", expires));
+                .thenReturn(memory("9", null, "临时密码 1234", expires));
 
         String reply = tools.remember("临时密码 1234", null, 30, ctx(null));
 
@@ -89,30 +89,30 @@ class MemoryToolsTest {
 
     @Test
     void forget_byId_deletes() {
-        when(memoryService.findActive(3L)).thenReturn(Optional.of(memory(3L, null, "车牌号是沪A", null)));
-        when(memoryService.forget(3L)).thenReturn(true);
+        when(memoryService.findActive("3")).thenReturn(Optional.of(memory("3", null, "车牌号是沪A", null)));
+        when(memoryService.forget("3")).thenReturn(true);
 
-        String reply = tools.forget(3L, null);
+        String reply = tools.forget("3", null);
 
         assertTrue(reply.contains("已忘掉"));
         assertTrue(reply.contains("id=3"));
-        verify(memoryService).forget(3L);
+        verify(memoryService).forget("3");
     }
 
     @Test
     void forget_byMissingId_doesNotDelete() {
-        when(memoryService.findActive(99L)).thenReturn(Optional.empty());
+        when(memoryService.findActive("99")).thenReturn(Optional.empty());
 
-        String reply = tools.forget(99L, null);
+        String reply = tools.forget("99", null);
 
         assertTrue(reply.contains("没有找到"));
-        verify(memoryService, never()).forget(anyLong());
+        verify(memoryService, never()).forget(anyString());
     }
 
     @Test
     void forget_byKeywordMultiple_returnsCandidatesWithoutDeleting() {
         when(memoryService.findActiveByKeyword("车牌"))
-                .thenReturn(List.of(memory(1L, "车牌", "沪A12345", null), memory(2L, "车牌", "沪B00001", null)));
+                .thenReturn(List.of(memory("1", "车牌", "沪A12345", null), memory("2", "车牌", "沪B00001", null)));
 
         String reply = tools.forget(null, "车牌");
 
@@ -120,18 +120,18 @@ class MemoryToolsTest {
         assertTrue(reply.contains("未删除"), "多命中必须让用户确认，不能猜");
         assertTrue(reply.contains("id=1"));
         assertTrue(reply.contains("id=2"));
-        verify(memoryService, never()).forget(anyLong());
+        verify(memoryService, never()).forget(anyString());
     }
 
     @Test
     void forget_byKeywordSingle_deletes() {
-        when(memoryService.findActiveByKeyword("沪A")).thenReturn(List.of(memory(4L, "车牌", "沪A12345", null)));
-        when(memoryService.forget(4L)).thenReturn(true);
+        when(memoryService.findActiveByKeyword("沪A")).thenReturn(List.of(memory("4", "车牌", "沪A12345", null)));
+        when(memoryService.forget("4")).thenReturn(true);
 
         String reply = tools.forget(null, "沪A");
 
         assertTrue(reply.contains("已忘掉"));
-        verify(memoryService).forget(4L);
+        verify(memoryService).forget("4");
     }
 
     @Test
@@ -151,7 +151,7 @@ class MemoryToolsTest {
     @Test
     void listMemories_rendersSourceTimeAndStatus() {
         when(memoryService.list(Memory.Status.ACTIVE, 50))
-                .thenReturn(List.of(memory(5L, "车牌", "沪A12345", LocalDateTime.of(2026, 12, 7, 0, 0))));
+                .thenReturn(List.of(memory("5", "车牌", "沪A12345", LocalDateTime.of(2026, 12, 7, 0, 0))));
 
         String reply = tools.listMemories();
 
@@ -168,7 +168,7 @@ class MemoryToolsTest {
         return new ToolContext(sessionId == null ? Map.of() : Map.of(ToolContextKeys.SESSION_ID, sessionId));
     }
 
-    private static Memory memory(long id, String key, String content, LocalDateTime expiresAt) {
+    private static Memory memory(String id, String key, String content, LocalDateTime expiresAt) {
         return new Memory(id, key, content, "user", "12",
                 LocalDateTime.of(2026, 11, 7, 10, 30), expiresAt, Memory.Status.ACTIVE);
     }

@@ -1,11 +1,13 @@
 package com.dark.javaHarness.config.datasource;
 
 import com.zaxxer.hikari.HikariDataSource;
+import javax.sql.DataSource;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 主业务库（MySQL）显式声明：spring.datasource.* 照旧是配置唯一来源。
@@ -32,5 +34,14 @@ public class PrimaryDataSourceConfig {
     @ConfigurationProperties("spring.datasource.hikari")
     public HikariDataSource dataSource(DataSourceProperties dataSourceProperties) {
         return dataSourceProperties.initializeDataSourceBuilder().type(HikariDataSource.class).build();
+    }
+
+    /**
+     * 主库 JdbcTemplate 显式命名：容器里还有知识库的 {@code vectorJdbcTemplate}，
+     * 按类型注入会命中错的那个；需要主库直连 SQL 的组件按名注入本 bean。
+     */
+    @Bean
+    public JdbcTemplate primaryJdbcTemplate(DataSource dataSource) {
+        return new JdbcTemplate(dataSource);
     }
 }

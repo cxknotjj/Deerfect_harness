@@ -5,7 +5,7 @@ import java.time.LocalDateTime;
 /**
  * 一条显式记忆的视图。
  *
- * @param id        主键
+ * @param id        记忆标识（mem0 id，字符串）
  * @param key       可选短标签（车牌/技术栈）
  * @param content   记忆正文
  * @param source    来源：user=对话中明示 / cli=命令行 / manual=管理接口
@@ -14,6 +14,6 @@ import java.time.LocalDateTime;
  * @param expiresAt 过期时间（null=长期）
  * @param status    状态：ACTIVE / EXPIRED / DELETED
  */
-public record MemoryView(long id, String key, String content, String source, String sessionId,
+public record MemoryView(String id, String key, String content, String source, String sessionId,
                          LocalDateTime createdAt, LocalDateTime expiresAt, String status) {
 }

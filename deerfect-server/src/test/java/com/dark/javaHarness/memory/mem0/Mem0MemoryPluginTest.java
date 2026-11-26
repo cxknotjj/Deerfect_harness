@@ -98,7 +98,7 @@ class Mem0MemoryPluginTest {
     }
 
     private static MemoryQuery query() {
-        return new MemoryQuery("我叫什么", new MemoryScope("cli", "general", "s1"), 5);
+        return new MemoryQuery("我叫什么", new MemoryScope("cli", "general", "s1"), 5, null);
     }
 
     private static MemoryTurn turn() {

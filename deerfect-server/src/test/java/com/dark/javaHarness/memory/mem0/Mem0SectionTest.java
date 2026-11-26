@@ -1,8 +1,10 @@
 package com.dark.javaHarness.memory.mem0;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.dark.javaHarness.contract.api.SessionService;
@@ -19,12 +21,13 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 /**
- * 长期记忆段：命中注入、空召回跳过、字符上限截断、插件缺失降级。
- * spec:001
+ * 长期记忆段：命中注入、空召回跳过、字符上限截断、插件缺失降级、仅召回 auto。
+ * spec:002
  */
 @ExtendWith(MockitoExtension.class)
 class Mem0SectionTest {
@@ -60,6 +63,10 @@ class Mem0SectionTest {
         assertTrue(text.contains("【长期记忆】"));
         assertTrue(text.contains("用户叫小林"));
         assertTrue(text.contains("以显式记忆为准"));
+        ArgumentCaptor<MemoryQuery> query = ArgumentCaptor.forClass(MemoryQuery.class);
+        verify(plugin).search(query.capture());
+        assertEquals(Mem0UserMemoryStore.SOURCE_AUTO, query.getValue().memorySource(),
+                "order 145 只召回自动记忆，避免 explicit/profile 重复注入");
     }
 
     @Test

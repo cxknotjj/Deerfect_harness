@@ -2,6 +2,9 @@
 
 > 状态：已实施（2026-11-24，经插件机制落地；本地精简服务 `plugin-mem0-local`（mem0ai + Chroma，OSS REST 形状），Platform 不在本期）　日期：2026-11-23
 >
+> **后续变更**：2026-11-25 起，用户级显式记忆与画像也已收敛到 mem0，本文「mem0 不替换显式记忆/画像」的结论不再适用；
+> 见 [2026-11-25-user-memory-unified-mem0.md](./2026-11-25-user-memory-unified-mem0.md)。
+>
 > 结论先行：项目已有三套记忆机制（用户画像 / 会话摘要 / 显式记忆），mem0 **不替换任何一套**，而是作为第四路「跨会话自动提取的事实记忆」接入。推荐**自托管 mem0 OSS REST 服务**（`X-API-Key` 鉴权、无 `/v1/` 前缀、同步 `POST /memories`），在一轮成功写回的唯一汇合点异步写入，在 system prompt 增加 order 145 的检索段读取。**默认不新增数据库表、不新增抽象接口**；身份用 `session.creator`，禁止用 `default`。
 
 ---

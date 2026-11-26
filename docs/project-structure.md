@@ -37,7 +37,7 @@ deerfect-server/src/main/java/com/dark/javaHarness/
 │   ├── ChatController.java       # 聊天接口（/api/chat、/stream、/resume、/goal-status）
 │   ├── HarnessController.java    # 管理接口（agents / submit / goals / sessions / 会话绑定 Agent）
 │   ├── ScheduleController.java   # 定时任务管理（/api/schedules 列表 / 创建 / 删除）
-│   ├── MemoryController.java    # 显式记忆管理（/api/memories 列表 / 新增 / 软删）
+│   ├── MemoryController.java    # 显式记忆管理（/api/memories 列表 / 新增 / 软删）+ /plugin 只读视图
 │   ├── KnowledgeAdminController.java # 知识库管理（文档列表/上传/删除/增量同步）
 │   ├── MonitorController.java    # 运行监控（/api/monitor 汇总快照）
 │   ├── SkillController.java      # 技能只读校验（扫描结果/索引）
@@ -58,7 +58,6 @@ deerfect-server/src/main/java/com/dark/javaHarness/
 │       ├── ActiveGoalSectionProviderImpl.java  # 活跃目标段渲染（objective 截断 200 字 + 天数 + /goal done 提示）
 │       ├── GoalRetryScheduler.java  # 失败重投：扫 next_retry_at 到期的 FAILED goal 重新提交（退避 1→2 分钟，上限 2 次）
 │       ├── SessionSnapshotStore.java  # 会话上下文快照存储：单行 JSON 的读 / 追加写 / 裁剪 / 归档 / 序列化重试 / 写回行锁（自 SessionServiceImpl 抽出）
-│       ├── MemoryServiceImpl.java  # 显式记忆：同 key 覆盖（软删旧的）、过期/软删过滤、关键词定位
 │       ├── SessionHistoryArchiveService.java  # 会话归档检索（recall_history 数据源；current 按会话过滤 / all 跨会话按时间倒序）
 │       └── route/                # LlmRouteJudge（主 Agent 路由判定）/ LlmSemanticTriggerJudge（渠道路由语义判定）
 ├── advisor/                      # Spring AI Advisor 拦截器（Agent 流程横切管理）
@@ -195,14 +194,14 @@ deerfect-server/src/main/java/com/dark/javaHarness/
 │   ├── DeliveryOutboxService.java  # 投递 outbox：入队 / 领取（发送前计数 + 租约）/ 结案 / 换跳 / 长文转邮件
 │   ├── DeliveryRetryScheduler.java  # 30s 扫到期消息：送达 / 退避 / 换下一跳 / 终态
 │   └── AlertGate.java              # 告警抑制：连续 N 次才发、24h 窗口、恢复补发
-├── memory/                       # 长期记忆（用户画像 + 显式记忆 + 插件化长期记忆）
-│   ├── UserProfileService.java   # 增量提炼空闲会话的新消息 → 按 key 合并进全局画像（补丁式，非全文重写；原子写 + .bak）
+├── memory/                       # 用户级长期记忆（mem0 唯一存储）+ 会话级摘要
+│   ├── UserProfileService.java   # 增量提炼空闲会话 → 按 key 合并补丁 → Mem0ProfileStore 同步（不再写本地文件）
 │   ├── UserProfileSectionProviderImpl.java  # 画像段注入 general/lead 的 system prompt（order 150）
 │   ├── SessionSummaryService.java  # 会话滚动摘要：裁剪丢弃的轮次压缩落库，游标增量合并（P2-3）
-│   ├── ExplicitMemorySectionProviderImpl.java  # 显式记忆段注入（order 140，排在画像之前，冲突以用户明说为准）
+│   ├── ExplicitMemorySectionProviderImpl.java  # 显式记忆段注入（order 140，排在长期记忆/画像之前）
 │   ├── MemoryWriteDispatcher.java  # 成功轮异步投递：单线程 + 有界队列 + turnId 去重 + 异常隔离
 │   ├── plugin/                   # 记忆扩展点契约（MemoryPlugin / MemoryScope / MemoryQuery / MemoryHit / MemoryTurn）
-│   └── mem0/                     # mem0 OSS 插件实现（条件装配、REST 客户端、order 145 注入段）
+│   └── mem0/                     # mem0 用户级实现（Mem0Client / Mem0UserMemoryStore / Mem0MemoryService / Mem0PluginMemoryService / Mem0ProfileStore / Mem0LegacyMemoryImporter / order 145 段）
 ├── plugin/                       # 插件机制（Plugin / PluginCapability / PluginRegistry）
 ├── deerfect-cli/                  # 已独立为 `deerfect-cli` 模块（`deerfect-cli/src/main/java/com/dark/javaHarness/cli`，纯 HTTP 连 8080）
 ├── tool/                         # 工具层

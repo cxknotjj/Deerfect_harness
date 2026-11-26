@@ -54,7 +54,7 @@
 | 🧵 | **Thread-Pool Governance** | Background goals run in a managed bounded pool (capacity cap + fast-fail to FAILED when full); streaming dispatch uses a separate pool so the two never starve each other |
 | 🛡️ | **Sandbox Isolation** | Model-generated code/commands run inside Docker containers with zero host exposure; tools are assigned per expert under least privilege |
 | 💾 | **Session Memory** | Multi-turn context assembled automatically: filtering / token-budget truncation / role normalization |
-| 🧠 | **Long-term Memory** | Incremental profile distillation from idle sessions (message cursor + key-merged patches, atomic write with .bak); budget-trimmed messages are archived and `recall_history(scope=all)` retrieves them across sessions with source session IDs |
+| 🧠 | **Long-term Memory** | User-level memory is stored in mem0: explicit facts (`source=explicit`), auto-extracted profile (`source=profile`), and conversation memory (`source=auto`); session snapshots/rolling summaries/archive recall stay built-in |
 | 🔁 | **Resume from Checkpoint** | orchestration checkpoints (`orchestration_checkpoint`) persisted to MySQL; after an interruption, `/resume` continues by stage without re-running completed phases |
 | 🧮 | **Call Observability** | Every LLM call is logged: latency / tokens / outcome, queryable per session |
 | 🖥️ | **Claude Code-style CLI** | In-place spinner refresh, tool-call lines, turn summaries — a terminal experience modeled after Claude Code |

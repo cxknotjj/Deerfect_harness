@@ -344,7 +344,7 @@ public class ChatApiClient {
      *
      * @throws IOException 网络错误，或非 2xx 响应（不存在 / 已删为 400）
      */
-    public void forgetMemory(long id) throws IOException {
+    public void forgetMemory(String id) throws IOException {
         Request request = new Request.Builder()
                 .url(baseUrl + "/api/memories/" + id)
                 .delete()

@@ -37,8 +37,8 @@ class ExplicitMemorySectionProviderTest {
     @Test
     void general_rendersSectionWithPriorityHint() {
         when(memoryService.activeForInjection()).thenReturn(List.of(
-                memory(3L, "车牌", "沪A12345"),
-                memory(4L, null, "每周一上午开周会")));
+                memory("3", "车牌", "沪A12345"),
+                memory("4", null, "每周一上午开周会")));
 
         String section = provider.provide("general");
 
@@ -51,7 +51,7 @@ class ExplicitMemorySectionProviderTest {
 
     @Test
     void lead_alsoInjected() {
-        when(memoryService.activeForInjection()).thenReturn(List.of(memory(1L, null, "项目代号是凤凰")));
+        when(memoryService.activeForInjection()).thenReturn(List.of(memory("1", null, "项目代号是凤凰")));
         assertTrue(provider.provide("lead").contains("项目代号是凤凰"));
     }
 
@@ -72,9 +72,9 @@ class ExplicitMemorySectionProviderTest {
     @Test
     void overCharLimit_truncatesAndReportsRemaining() {
         when(memoryService.activeForInjection()).thenReturn(List.of(
-                memory(1L, null, "甲".repeat(700)),
-                memory(2L, null, "乙".repeat(700)),
-                memory(3L, null, "丙".repeat(700))));
+                memory("1", null, "甲".repeat(700)),
+                memory("2", null, "乙".repeat(700)),
+                memory("3", null, "丙".repeat(700))));
 
         String section = provider.provide("general");
 
@@ -85,11 +85,11 @@ class ExplicitMemorySectionProviderTest {
 
     @Test
     void singleHugeMemory_beyondLimit_skipsSection() {
-        when(memoryService.activeForInjection()).thenReturn(List.of(memory(1L, null, "超".repeat(2000))));
+        when(memoryService.activeForInjection()).thenReturn(List.of(memory("1", null, "超".repeat(2000))));
         assertNull(provider.provide("general"), "一条都放不下时不留空标题");
     }
 
-    private static Memory memory(long id, String key, String content) {
+    private static Memory memory(String id, String key, String content) {
         return new Memory(id, key, content, "user", "12",
                 LocalDateTime.of(2026, 11, 7, 9, 0), null, Memory.Status.ACTIVE);
     }

@@ -6,14 +6,10 @@ import com.dark.javaHarness.agent.LlmRetry;
 import com.dark.javaHarness.domain.LlmCallLog;
 import com.dark.javaHarness.domain.entity.SessionEntity;
 import com.dark.javaHarness.mapper.SessionMapper;
+import com.dark.javaHarness.memory.mem0.Mem0ProfileStore;
 import com.dark.javaHarness.observability.LlmCallRecorder;
 import com.dark.javaHarness.contract.api.SessionService;
 import com.dark.javaHarness.contract.model.SessionSnapshotItem;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -26,7 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -34,27 +30,17 @@ import org.springframework.stereotype.Service;
  * 用户偏好画像提取服务（跨会话长期记忆）。
  *
  * <p>机制：定时扫描「静默超阈值且活跃时间晚于上次提炼时间」的会话 → 只取快照中
- * <b>游标之后</b>的新消息 → LLM 输出「新增/变更条目」补丁 → 按 key 合并进全局单份画像
- * （{@code user-profile/user-profile.md}）→ 原子落盘 + 备份 → 记录游标与提炼时刻。
+ * <b>游标之后</b>的新消息 → LLM 输出「新增/变更条目」补丁 → 按 key 合并 →
+ * 通过 {@link Mem0ProfileStore} 同步为 mem0 的 {@code source=profile} 条目并渲染画像视图。
  *
- * <p><b>为什么是增量而不是全量重提炼</b>：旧口径用 {@code profile_extracted} 做一次性锁定，
- * 长青会话（QQ 渠道按用户固定 sessionId）提炼一次后，后面聊的内容永远进不了画像——用户
- * 越常用，画像越停在第一次。改增量后每轮只喂新消息，token 随「新增对话」增长而不是随
- * 「会话总长度」增长；且 LLM 只输出变更条目而不是重写整份画像，既有条目由代码保证不丢，
- * 不再依赖提示词自觉。
- *
- * <p><b>待提炼判定</b>用 {@code last_active_at > profile_extracted_at}，不引入新的布尔标记：
- * 写回路径不需要维护开关，提炼期间又来了新消息也不会被误标为已处理（记录的是开始处理那一刻
- * 的活跃时间）。
- *
- * <p>降级原则：任何失败（LLM 异常 / 空输出 / 文件写失败）都不推进游标，warn 单行日志，
- * 下轮扫描自动重试；绝不因画像失败影响聊天主流程，也绝不因空输出抹掉既有画像。
+ * <p>画像只保留 mem0 存储：本地画像文件不再运行时读写，只作为一次性迁移输入。
+ * mem0 操作失败不推进游标，warn 单行日志，下轮扫描自动重试；绝不因画像失败影响聊天主流程。
  *
  * <p>LLM 通道与 RouteJudge 同款：轻量模型（请求级显式 model 参数）+ 重试 +
  * llm_call_log 落库口径（agent_name='memory-profile'）。
  */
 @Service
-@ConditionalOnProperty(name = "app.memory.profile-enabled", havingValue = "true")
+@ConditionalOnExpression("${app.memory.profile-enabled:false} and ${app.memory.mem0.enabled:false}")
 public class UserProfileService {
 
     private static final Logger log = LoggerFactory.getLogger(UserProfileService.class);
@@ -94,8 +80,8 @@ public class UserProfileService {
     private final com.dark.javaHarness.llm.routing.ModelResolver llmModelResolver;
     /** LLM 调用观测记录器：提炼调用耗时/token 也落 llm_call_log（agent_name='memory-profile'）；null 直通 */
     private final LlmCallRecorder recorder;
-    /** 画像文件路径（相对工作目录），文件不存在视为空画像 */
-    private final String profileFile;
+    /** mem0 画像条目存储与视图渲染 */
+    private final Mem0ProfileStore profileStore;
     /** 会话静默多久视为「已结束」（分钟） */
     private final int idleMinutes;
     /** 画像字符上限（合并输出超限截断护栏） */
@@ -111,7 +97,7 @@ public class UserProfileService {
                               com.dark.javaHarness.llm.catalog.AgentCatalog llmAgentCatalog,
                               com.dark.javaHarness.llm.routing.ModelResolver llmModelResolver,
                               @org.springframework.lang.Nullable LlmCallRecorder recorder,
-                              @Value("${app.memory.profile-file:user-profile/user-profile.md}") String profileFile,
+                              Mem0ProfileStore profileStore,
                               @Value("${app.memory.profile-idle-minutes:30}") int idleMinutes,
                               @Value("${app.memory.profile-max-chars:4000}") int maxChars,
                               @Value("${app.memory.profile-scan-interval-ms:300000}") long scanIntervalMs) {
@@ -121,7 +107,7 @@ public class UserProfileService {
         this.llmAgentCatalog = llmAgentCatalog;
         this.llmModelResolver = llmModelResolver;
         this.recorder = recorder;
-        this.profileFile = profileFile;
+        this.profileStore = profileStore;
         this.idleMinutes = idleMinutes;
         this.maxChars = maxChars;
         this.scanIntervalMs = scanIntervalMs;
@@ -130,8 +116,8 @@ public class UserProfileService {
     /** 装配确认日志：启动即可见（区分「任务没装配」与「跑了没扫到」）；首扫延迟 = 扫描间隔（fixedDelay 语义） */
     @jakarta.annotation.PostConstruct
     void reportArmed() {
-        log.info("[memory-profile] 画像服务已装配：扫描间隔 {}ms（首次扫描在启动后 {}ms），静默阈值 {} 分钟，画像文件 {}",
-                scanIntervalMs, scanIntervalMs, idleMinutes, profileFile);
+        log.info("[memory-profile] 画像服务已装配：扫描间隔 {}ms（首次扫描在启动后 {}ms），静默阈值 {} 分钟，存储 mem0",
+                scanIntervalMs, scanIntervalMs, idleMinutes);
     }
 
     /** 定时扫描：上一轮完成后间隔 profile-scan-interval-ms（默认 5 分钟）再跑，不堆叠 */
@@ -200,7 +186,10 @@ public class UserProfileService {
                 return;
             }
             merged = clamp(merged);
-            writeProfile(merged);
+            if (!profileStore.replaceProfile(merged)) {
+                log.warn("[memory-profile] 会话 {} mem0 画像同步失败，跳过游标推进（下轮重试）", sessionId);
+                return;
+            }
             markUpToDate(session, lastItemId(items));
             log.info("[memory-profile] 会话 {} 增量提炼完成（喂入 {} 条新消息，画像 {} 字符）",
                     sessionId, fresh.size(), merged.length());
@@ -259,30 +248,13 @@ public class UserProfileService {
     }
 
     /**
-     * 读当前画像全文；文件不存在视为空画像（注入侧同源，保证所见即所提炼）。
+     * 当前画像：从 mem0 profile 条目确定性渲染；空 profile 返回空串。
      *
-     * <p>主文件为空但备份非空时从备份恢复：写盘用原子替换，正常不会出现空文件，
-     * 一旦出现基本是外部误清空（手工编辑、容器卷异常），不该让画像从此清零。
+     * <p>本地画像文件不再参与运行时读取；迁移由
+     * {@code Mem0LegacyMemoryImporter} 在启动后执行。
      */
     public String currentProfile() {
-        Path target = Path.of(profileFile);
-        Path backup = backupPath();
-        try {
-            String text = Files.exists(target) ? Files.readString(target, StandardCharsets.UTF_8) : "";
-            if (!text.isBlank()) {
-                return text;
-            }
-            if (Files.exists(backup)) {
-                String restored = Files.readString(backup, StandardCharsets.UTF_8);
-                if (!restored.isBlank()) {
-                    log.warn("[memory-profile] 主画像文件为空/缺失，已从备份读取 {}", backup);
-                    return restored;
-                }
-            }
-            return text;
-        } catch (Exception e) {
-            throw new IllegalStateException("读取画像文件失败: " + profileFile, e);
-        }
+        return profileStore.renderProfile();
     }
 
     /** LLM 产出补丁（含重试与落库）；重试耗尽抛异常（processOne 统一 warn）/ 输出为空返回 null */
@@ -382,31 +354,6 @@ public class UserProfileService {
         }
         int cut = text.lastIndexOf('\n', maxChars);
         return text.substring(0, cut > 0 ? cut : Math.min(maxChars, text.length()));
-    }
-
-    /**
-     * 画像落盘：先备份上一版 → 临时文件 + 原子替换（防写一半崩溃留半个文件）。
-     *
-     * <p>备份只在主文件已存在时做；失败抛异常（调用方不推进游标）。
-     */
-    private void writeProfile(String content) throws Exception {
-        Path target = Path.of(profileFile);
-        Path dir = target.toAbsolutePath().getParent();
-        Files.createDirectories(dir);
-        if (Files.exists(target)) {
-            Files.copy(target, backupPath(), StandardCopyOption.REPLACE_EXISTING);
-        }
-        Path tmp = Files.createTempFile(dir, "user-profile-", ".tmp");
-        Files.writeString(tmp, content, StandardCharsets.UTF_8);
-        try {
-            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-        }
-    }
-
-    private Path backupPath() {
-        return Path.of(profileFile + ".bak");
     }
 
     /**

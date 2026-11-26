@@ -8,9 +8,9 @@ import java.util.Optional;
 /**
  * 显式记忆服务：用户明说「记住」的事实的增删查。
  *
- * <p>与画像（{@code UserProfileService}）的分工：画像是模型从对话里推断的软偏好，
- * 可被下一次提炼整段改写；显式记忆是用户声明的事实，只有用户能删。两者注入时
- * 分段呈现，显式记忆在前，冲突以显式记忆为准。
+ * <p>显式记忆只有 mem0 实现；mem0 关闭时 remember 返回明确不可用错误，读方法返回空。
+ * 与画像（{@code UserProfileService}）的分工不变：画像由模型推断、可整段改写；
+ * 显式记忆是用户声明的事实，只有用户能删。注入时显式记忆在前，冲突以显式记忆为准。
  */
 public interface MemoryService {
 
@@ -52,7 +52,7 @@ public interface MemoryService {
     List<Memory> activeForInjection();
 
     /** 按 id 查一条有效记忆（已删/过期返回空） */
-    Optional<Memory> findActive(long id);
+    Optional<Memory> findActive(String id);
 
     /** 按关键词模糊匹配有效记忆（key 或 content 含关键词），供 forget 定位 */
     List<Memory> findActiveByKeyword(String keyword);
@@ -61,7 +61,7 @@ public interface MemoryService {
     int countActiveByKey(String key);
 
     /** 按 id 软删；返回是否删到（已删/不存在返回 false） */
-    boolean forget(long id);
+    boolean forget(String id);
 
     /** 按 key 精确软删全部有效记忆；返回删除条数 */
     int forgetByKey(String key);

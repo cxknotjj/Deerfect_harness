@@ -66,7 +66,8 @@ public class Mem0Section implements PromptSection {
         }
         MemoryScope scope = new MemoryScope(session.creator(), context.agentName(), context.sessionId());
         List<MemoryHit> hits = plugin.search(
-                new MemoryQuery(context.userMessage(), scope, properties.getTopK()));
+                new MemoryQuery(context.userMessage(), scope, properties.getTopK(),
+                        Mem0UserMemoryStore.SOURCE_AUTO));
         if (hits.isEmpty()) {
             return null;
         }

@@ -28,9 +28,10 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| `GET` | `/api/memories?status=&limit=` | 🧠 显式记忆列表：`status=active`（默认）/ `expired` / `deleted`，含来源、时间与状态 |
-| `POST` | `/api/memories` | 🧠 记住一件事（body：`content` 必填，`key` / `expiresAt` 可选；同 key 覆盖旧记忆，来源记为 `manual`） |
-| `DELETE` | `/api/memories/{id}` | 🧠 忘掉一条记忆（软删保留审计，不再注入；不存在返回 400） |
+| `GET` | `/api/memories?status=&limit=` | 🧠 显式记忆列表（mem0 `source=explicit`）：`status=active`（默认）/ `expired` / `deleted`；mem0 关闭时返回空列表 |
+| `GET` | `/api/memories/plugin?limit=` | 🧠 mem0 插件记忆页只读视图：共享作用域的显式 + 画像原始记录，返回 `enabled/reachable/items/limit/truncated`；`limit` 最大 200 |
+| `POST` | `/api/memories` | 🧠 记住一件事（body：`content` 必填，`key` / `expiresAt` 可选；同 key 软删旧记录后新增，来源记为 `manual`）；mem0 关闭时返回明确不可用错误 |
+| `DELETE` | `/api/memories/{id}` | 🧠 忘掉一条记忆（`id` 为 mem0 字符串标识；软删保留审计，不再注入；不存在返回 400） |
 
 **目标与定时任务**
 

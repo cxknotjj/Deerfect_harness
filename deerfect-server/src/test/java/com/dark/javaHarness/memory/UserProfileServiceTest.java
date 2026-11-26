@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -17,18 +18,17 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.dark.javaHarness.domain.LlmCallLog;
 import com.dark.javaHarness.domain.entity.SessionEntity;
 import com.dark.javaHarness.mapper.SessionMapper;
+import com.dark.javaHarness.memory.mem0.Mem0ProfileStore;
 import com.dark.javaHarness.observability.LlmCallRecorder;
 import com.dark.javaHarness.contract.api.SessionService;
 import com.dark.javaHarness.contract.model.SessionSnapshotItem;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -38,12 +38,13 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 
 /**
- * UserProfileService 增量提炼单测（真实临时目录文件 IO + mock LLM 链）：
- * - 首次提炼：补丁按 key 合并落盘，推进游标并记录提炼时刻
+ * UserProfileService 增量提炼单测（mock LLM 链 + mock mem0 画像仓）：
+ * - 首次提炼：补丁按 key 合并，经 Mem0ProfileStore 同步，推进游标并记录提炼时刻
  * - 增量：第二轮只把游标之后的消息喂给模型（旧消息不重复进 prompt）
  * - 去重：同 key 覆盖而非追加；旧版无 key 条目被同值带 key 条目替换
- * - 降级：LLM 失败/空输出/写盘失败都不推进游标（下轮重试），NONE 推进但不写文件
- * - 护栏：单次最多喂 40 条新消息（取尾部）；主画像被清空时从 .bak 恢复
+ * - 降级：LLM 失败/空输出/mem0 同步失败都不推进游标（下轮重试），NONE 推进但不写画像
+ * - 护栏：单次最多喂 40 条新消息（取尾部）；currentProfile 读 mem0 视图
+ * spec:002
  */
 @ExtendWith(MockitoExtension.class)
 class UserProfileServiceTest {
@@ -61,27 +62,26 @@ class UserProfileServiceTest {
     @Mock
     private LlmCallRecorder recorder;
     @Mock
+    private Mem0ProfileStore profileStore;
+    @Mock
     private ChatClient chatClient;
     @Mock
     private ChatClient.ChatClientRequestSpec requestSpec;
     @Mock
     private ChatClient.CallResponseSpec responseSpec;
 
-    @TempDir
-    Path tempDir;
-
     private UserProfileService service;
-    private Path profileFile;
+    private final AtomicReference<String> profile = new AtomicReference<>("");
 
     @BeforeEach
     void setUp() {
-        profileFile = tempDir.resolve("user-profile.md");
-        service = newService(profileFile);
-    }
-
-    private UserProfileService newService(Path file) {
-        return new UserProfileService(sessionMapper, sessionService, llmClientRegistry, agentCatalog,
-                modelResolver, recorder, file.toString(), 30, 4000, 300000);
+        lenient().when(profileStore.renderProfile()).thenAnswer(inv -> profile.get());
+        lenient().when(profileStore.replaceProfile(anyString())).thenAnswer(inv -> {
+            profile.set(inv.getArgument(0));
+            return true;
+        });
+        service = new UserProfileService(sessionMapper, sessionService, llmClientRegistry, agentCatalog,
+                modelResolver, recorder, profileStore, 30, 4000, 300000);
     }
 
     private SessionEntity staleSession(long id) {
@@ -151,7 +151,7 @@ class UserProfileServiceTest {
     /* ---------------- 首次提炼：合并 + 推进游标 ---------------- */
 
     @Test
-    void firstRound_mergesPatchAndAdvancesCursor() throws Exception {
+    void firstRound_mergesPatchAndAdvancesCursor() {
         stubScan(staleSession(9L));
         stubItems("9",
                 item("m1", "user", "以后 SQL 都帮我写成批量的"),
@@ -160,8 +160,8 @@ class UserProfileServiceTest {
 
         service.scanOnce();
 
-        assertEquals("- [沟通风格] 偏好简洁回复\n- [SQL] 倾向批量写法", Files.readString(profileFile),
-                "补丁应按 key 合并落盘");
+        assertEquals("- [沟通风格] 偏好简洁回复\n- [SQL] 倾向批量写法", profile.get(),
+                "补丁应按 key 合并并同步到 mem0");
         UpdateWrapper<SessionEntity> uw = markWrapper();
         assertTrue(uw.getSqlSet().contains("profile_extracted_at"), "应记录提炼时刻: " + uw.getSqlSet());
         assertTrue(uw.getSqlSet().contains("last_extracted_message_id"), "应记录游标: " + uw.getSqlSet());
@@ -174,7 +174,7 @@ class UserProfileServiceTest {
     /* ---------------- 增量：只喂新消息 ---------------- */
 
     @Test
-    void secondRound_feedsOnlyMessagesAfterCursor() throws Exception {
+    void secondRound_feedsOnlyMessagesAfterCursor() {
         SessionEntity session = staleSession(9L);
         session.setLastExtractedMessageId("m2");
         stubScan(session);
@@ -209,62 +209,64 @@ class UserProfileServiceTest {
     /* ---------------- 去重：按 key 覆盖 ---------------- */
 
     @Test
-    void sameKey_overwritesInsteadOfAppending() throws Exception {
-        Files.writeString(profileFile, "- [沟通风格] 偏好详细解释\n- [语言] 中文");
+    void sameKey_overwritesInsteadOfAppending() {
+        profile.set("- [沟通风格] 偏好详细解释\n- [语言] 中文");
         stubScan(staleSession(9L));
         stubItems("9", item("m1", "user", "以后说简洁点"));
         stubLlm("- [沟通风格] 偏好简洁回复");
 
         service.scanOnce();
 
-        assertEquals("- [沟通风格] 偏好简洁回复\n- [语言] 中文", Files.readString(profileFile),
+        assertEquals("- [沟通风格] 偏好简洁回复\n- [语言] 中文", profile.get(),
                 "同 key 应原位覆盖，既有条目保持原序且不产生重复行");
     }
 
     /** 旧版画像（无 key 的行）在模型输出同值带 key 条目时应被替换，不留下两条同义条目 */
     @Test
-    void legacyLine_replacedByKeyedEquivalent() throws Exception {
-        Files.writeString(profileFile, "- 偏好简洁回复");
+    void legacyLine_replacedByKeyedEquivalent() {
+        profile.set("- 偏好简洁回复");
         stubScan(staleSession(9L));
         stubItems("9", item("m1", "user", "简单点"));
         stubLlm("- [沟通风格] 偏好简洁回复");
 
         service.scanOnce();
 
-        assertEquals("- [沟通风格] 偏好简洁回复", Files.readString(profileFile));
+        assertEquals("- [沟通风格] 偏好简洁回复", profile.get());
     }
 
     /* ---------------- 降级路径 ---------------- */
 
     @Test
-    void noneOutput_marksWithoutTouchingFile() throws Exception {
-        Files.writeString(profileFile, "- [语言] 中文");
+    void noneOutput_marksWithoutTouchingProfile() {
+        profile.set("- [语言] 中文");
         stubScan(staleSession(9L));
         stubItems("9", item("m1", "user", "今天天气不错"));
         stubLlm("NONE");
 
         service.scanOnce();
 
-        assertEquals("- [语言] 中文", Files.readString(profileFile), "NONE 不应写盘");
+        assertEquals("- [语言] 中文", profile.get(), "NONE 不应刷新画像");
+        verify(profileStore, never()).replaceProfile(anyString());
         assertTrue(markWrapper().getSqlSet().contains("profile_extracted_at"),
                 "NONE 也要推进，否则每轮重复问模型");
     }
 
     @Test
-    void blankLlmOutput_doesNotWipeExistingProfile() throws Exception {
-        Files.writeString(profileFile, "- 既有偏好条目");
+    void blankLlmOutput_doesNotWipeExistingProfile() {
+        profile.set("- 既有偏好条目");
         stubScan(staleSession(9L));
         stubItems("9", item("m1", "user", "聊天内容"));
         stubLlm("   ");
 
         service.scanOnce();
 
-        assertEquals("- 既有偏好条目", Files.readString(profileFile), "空输出不得抹掉既有画像");
+        assertEquals("- 既有偏好条目", profile.get(), "空输出不得抹掉既有画像");
         verify(sessionMapper, never()).update(any(), any());
     }
 
     @Test
-    void llmFailure_keepsFileAndSkipsMark() {
+    void llmFailure_keepsProfileAndSkipsMark() {
+        profile.set("- [语言] 中文");
         stubScan(staleSession(9L));
         stubItems("9", item("m1", "user", "用户提到了偏好"));
         stubRoute();
@@ -277,26 +279,18 @@ class UserProfileServiceTest {
 
         service.scanOnce();
 
-        assertFalse(Files.exists(profileFile), "LLM 失败不应写盘");
+        assertEquals("- [语言] 中文", profile.get(), "LLM 失败不应改画像");
         verify(sessionMapper, never()).update(any(), any());
     }
 
     @Test
-    void fileWriteFailure_doesNotAdvance() {
-        // profileFile 的父目录被一个普通文件占用 → createDirectories 必败 → 写盘失败 → 不推进游标
-        Path occupied = tempDir.resolve("occupied");
-        Path blocked = occupied.resolve("user-profile.md");
-        UserProfileService blockedService = newService(blocked);
-        try {
-            Files.writeString(occupied, "i-am-a-file");
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
+    void mem0WriteFailure_doesNotAdvance() {
+        lenient().when(profileStore.replaceProfile(anyString())).thenReturn(false);
         stubScan(staleSession(9L));
         stubItems("9", item("m1", "user", "聊天内容"));
         stubLlm("- [语言] 中文");
 
-        blockedService.scanOnce();
+        service.scanOnce();
 
         verify(sessionMapper, never()).update(any(), any());
     }
@@ -349,29 +343,14 @@ class UserProfileServiceTest {
     }
 
     @Test
-    void writeCreatesBackupOfPreviousVersion() throws Exception {
-        Files.writeString(profileFile, "- [语言] 中文");
-        stubScan(staleSession(9L));
-        stubItems("9", item("m1", "user", "以后简洁点"));
-        stubLlm("- [沟通风格] 简洁");
-
-        service.scanOnce();
-
-        Path backup = Path.of(profileFile + ".bak");
-        assertTrue(Files.exists(backup), "写盘前应备份上一版");
-        assertEquals("- [语言] 中文", Files.readString(backup));
+    void currentProfile_rendersFromMem0() {
+        profile.set("- [语言] 中文");
+        assertEquals("- [语言] 中文", service.currentProfile());
+        verify(profileStore).renderProfile();
     }
 
     @Test
-    void blankMainFile_restoredFromBackup() throws Exception {
-        Files.writeString(profileFile, "");
-        Files.writeString(Path.of(profileFile + ".bak"), "- [语言] 中文");
-
-        assertEquals("- [语言] 中文", service.currentProfile(), "主文件被清空时应从备份恢复");
-    }
-
-    @Test
-    void multipleSessions_processedIndependently() throws Exception {
+    void multipleSessions_processedIndependently() {
         SessionEntity s9 = staleSession(9L);
         SessionEntity s10 = staleSession(10L);
         when(sessionMapper.selectList(any())).thenReturn(List.of(s9, s10));
@@ -391,7 +370,7 @@ class UserProfileServiceTest {
 
         service.scanOnce();
 
-        assertEquals("- [主题] 会话十的偏好", Files.readString(profileFile));
+        assertEquals("- [主题] 会话十的偏好", profile.get());
         UpdateWrapper<SessionEntity> uw = markWrapper();
         assertNotNull(uw);
         assertTrue(uw.getParamNameValuePairs().values().contains(10L), "只应推进成功的会话");

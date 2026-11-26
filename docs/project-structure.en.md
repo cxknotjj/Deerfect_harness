@@ -121,11 +121,13 @@ deerfect-server/src/main/java/com/dark/javaHarness/
 │   ├── KnowledgeService(Impl).java  # Incremental ingestion (mtime compare, delete-then-write) / delete / paging / search
 │   └── KnowledgeRetriever.java   # Retrieval injector: user text → top-k hits → 【出处N】knowledge section (budget-truncated)
 ├── channel/qq/                   # Moved out to the standalone `channel-qq` module (NapCat/OneBot 11, conditional on napcat.enabled)
-├── memory/                       # User profile (cross-session long-term memory)
-│   ├── UserProfileService.java   # Incremental extraction of new messages from idle sessions (message-id cursor) → key-merged patch into global profile Markdown (atomic write + .bak)
+├── memory/                       # User-level long-term memory (mem0 is the only store) + session summary
+│   ├── UserProfileService.java   # Incremental extraction from idle sessions → key-merged patch → Mem0ProfileStore (no local file writes)
 │   ├── UserProfileSectionProviderImpl.java  # Profile section injected into general/lead system prompts (order 150)
 │   ├── SessionSummaryService.java  # Rolling summary of trimmed turns, cursor-based incremental merge (P2-3)
-│   └── ExplicitMemorySectionProviderImpl.java  # Explicit-memory section (order 140, before profile; user-stated facts win)
+│   ├── MemoryWriteDispatcher.java  # Async dispatch after successful turns (single thread + bounded queue + turnId dedupe)
+│   ├── ExplicitMemorySectionProviderImpl.java  # Explicit-memory section (order 140, before long-term/profile)
+│   └── mem0/                     # mem0 user-memory implementation (client/store/service/profile/migration/order-145 section)
 ├── deerfect-cli/                  # Moved out to the standalone `deerfect-cli` module (`deerfect-cli/src/main/java/com/dark/javaHarness/cli`, pure HTTP to 8080)
 └── tool/                         # Tools
     ├── WebTools.java             # Web fetch facade (fetchUrl: fetch + 30-min content cache + query-relevant clipping)

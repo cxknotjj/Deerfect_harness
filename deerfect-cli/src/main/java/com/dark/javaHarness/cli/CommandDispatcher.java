@@ -121,13 +121,7 @@ final class CommandDispatcher {
             ui.get().println("用法: /forget <id>（先用 /memories 查看 id）");
             return;
         }
-        long id;
-        try {
-            id = Long.parseLong(arg);
-        } catch (NumberFormatException e) {
-            ui.get().println("id 必须是数字（先用 /memories 查看 id）");
-            return;
-        }
+        String id = arg;
         try {
             api.forgetMemory(id);
             ui.get().println("\033[32m✓ 已忘掉 id=" + id + "\033[0m");

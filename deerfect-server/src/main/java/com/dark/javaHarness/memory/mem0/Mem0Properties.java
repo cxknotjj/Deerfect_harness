@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "app.memory.mem0")
 public class Mem0Properties {
 
-    /** 总开关：false 时不装配客户端、不注入记忆段、不投递写入 */
+    /** 总开关：false 时自动记忆插件/注入段不装配，显式记忆明确不可用，画像不装配 */
     private boolean enabled;
 
     /** mem0 OSS REST 端点（无 /v1/ 前缀） */

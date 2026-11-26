@@ -100,7 +100,7 @@ class Mem0ClientTest {
                           "user_id":"cli",
                           "agent_id":"general",
                           "run_id":"s1",
-                          "metadata":{"app":"java-harness","turn_id":"t1","channel":"cli"}
+                          "metadata":{"app":"java-harness","memory_source":"auto","turn_id":"t1","channel":"cli"}
                         }
                         """))
                 .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
@@ -120,8 +120,101 @@ class Mem0ClientTest {
         server.verify();
     }
 
+    @Test
+    void searchWithSourceAddsFilter() {
+        server.expect(requestTo(BASE + "/search"))
+                .andExpect(content().json("""
+                        {"query":"我叫什么","user_id":"cli","agent_id":"general","limit":5,"memory_source":"auto"}
+                        """))
+                .andRespond(withSuccess("""
+                        {"results":[]}
+                        """, MediaType.APPLICATION_JSON));
+
+        client.search(new MemoryQuery("我叫什么", new MemoryScope("cli", "general", "s1"), 5, "auto"));
+
+        server.verify();
+    }
+
+    @Test
+    void addRawPostsInferFalseAndExpirationDate() {
+        server.expect(requestTo(BASE + "/memories"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {
+                          "messages":[{"role":"user","content":"车牌号是沪A"}],
+                          "user_id":"default",
+                          "agent_id":"shared",
+                          "metadata":{"memory_source":"explicit","memory_key":"车牌"},
+                          "infer":false,
+                          "expiration_date":"2026-12-01"
+                        }
+                        """))
+                .andRespond(withSuccess("""
+                        {"results":[{"id":"m1","memory":"车牌号是沪A"}]}
+                        """, MediaType.APPLICATION_JSON));
+
+        String id = client.addRaw("default", "shared", "车牌号是沪A",
+                java.util.Map.of("memory_source", "explicit", "memory_key", "车牌"), "2026-12-01");
+
+        assertEquals("m1", id);
+        server.verify();
+    }
+
+    @Test
+    void listRequestsExpiredRecords() {
+        server.expect(requestTo(BASE + "/memories?user_id=default&agent_id=shared&limit=2&show_expired=true"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {"results":[{"id":"m1","memory":"x","metadata":{"memory_source":"explicit"}}]}
+                        """, MediaType.APPLICATION_JSON));
+
+        List<Mem0Record> records = client.list("default", "shared", 2);
+
+        assertEquals(1, records.size());
+        assertEquals("m1", records.get(0).id());
+        assertEquals("explicit", records.get(0).metadata().get("memory_source"));
+        server.verify();
+    }
+
+    @Test
+    void getReadsSingleRecord() {
+        server.expect(requestTo(BASE + "/memories/m1"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {"result":{"id":"m1","memory":"x","metadata":{"memory_source":"explicit"}}}
+                        """, MediaType.APPLICATION_JSON));
+
+        Mem0Record record = client.get("m1");
+
+        assertEquals("m1", record.id());
+        assertEquals("x", record.content());
+    }
+
+    @Test
+    void updatePatchesTextMetadataAndExpiration() {
+        server.expect(requestTo(BASE + "/memories/m1"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(content().json("""
+                        {"text":"新内容","metadata":{"memory_key":"车牌"},"expiration_date":"2026-12-01"}
+                        """))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        assertTrue(client.update("m1", "新内容", java.util.Map.of("memory_key", "车牌"), "2026-12-01"));
+        server.verify();
+    }
+
+    @Test
+    void deleteRemovesRecord() {
+        server.expect(requestTo(BASE + "/memories/m1"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andRespond(withSuccess());
+
+        assertTrue(client.delete("m1"));
+        server.verify();
+    }
+
     private static MemoryQuery query() {
-        return new MemoryQuery("我叫什么", new MemoryScope("cli", "general", "s1"), 5);
+        return new MemoryQuery("我叫什么", new MemoryScope("cli", "general", "s1"), 5, null);
     }
 
     private static MemoryTurn turn() {
