@@ -422,7 +422,7 @@ export interface KnowledgeSyncResult {
 
 /** 一条显式记忆（GET /api/memories 的 items 项） */
 export interface MemoryItem {
-  id: number
+  id: string
   /** 可选短标签（车牌/技术栈等） */
   key: string | null
   content: string
@@ -432,6 +432,35 @@ export interface MemoryItem {
   createdAt: string
   expiresAt: string | null
   status: string
+}
+
+/** mem0 插件记录视图（GET /api/memories/plugin 的 items 项） */
+export interface Mem0MemoryItem {
+  id: string
+  content: string
+  /** explicit / profile / 其他插件来源原样透出 */
+  source: string | null
+  key: string | null
+  origin: string | null
+  /** ACTIVE / EXPIRED / DELETED */
+  status: string
+  sessionId: string | null
+  createdAt: string | null
+  updatedAt: string | null
+  expiresAt: string | null
+  deletedAt: string | null
+  priority: number | null
+  /** 插件原始 metadata，供排障展开查看 */
+  metadata: Record<string, unknown>
+}
+
+/** mem0 插件读取结果（GET /api/memories/plugin） */
+export interface Mem0MemoriesView {
+  enabled: boolean
+  reachable: boolean
+  items: Mem0MemoryItem[]
+  limit: number
+  truncated: boolean
 }
 
 /** 技能目录解析结果（GET /api/skills） */

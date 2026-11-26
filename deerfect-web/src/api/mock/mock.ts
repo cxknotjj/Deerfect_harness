@@ -16,6 +16,8 @@ import type {
   KnowledgeSearchHit,
   KnowledgeSyncResult,
   LlmCallItem,
+  Mem0MemoriesView,
+  Mem0MemoryItem,
   MemoryItem,
   MonitorChannel,
   MonitorContextComposition,
@@ -504,7 +506,7 @@ const kbDocuments: KbDocument[] = [
     chunkCount: 2,
     status: 1,
     createdAt: localDateTime(-60 * 24 * 30),
-    updatedAt: localDateTime(-5 * 24 * 60),
+    updatedAt: localDateTime(-150),
   },
   {
     id: 3,
@@ -515,7 +517,7 @@ const kbDocuments: KbDocument[] = [
     chunkCount: 4,
     status: 1,
     createdAt: localDateTime(-60 * 24 * 28),
-    updatedAt: localDateTime(-12 * 24 * 60),
+    updatedAt: localDateTime(-30 * 60),
   },
   {
     id: 4,
@@ -589,26 +591,117 @@ const mockKbChunks = [
   },
 ]
 
-let memoryRows: MemoryItem[] = [
+let mem0Rows: Mem0MemoryItem[] = [
   {
-    id: 1,
-    key: 'tech-stack',
+    id: '1',
     content: '前端偏好 Vue 3 + TypeScript + Vite，样式用手写 CSS token，不引入组件库。',
-    source: 'user',
-    sessionId: '1',
-    createdAt: localDateTime(-2 * 24 * 60),
-    expiresAt: null,
+    source: 'explicit',
+    key: 'tech-stack',
+    origin: 'user',
     status: 'ACTIVE',
+    sessionId: '1',
+    createdAt: localDateTime(-45),
+    updatedAt: localDateTime(-45),
+    expiresAt: null,
+    deletedAt: null,
+    priority: 140,
+    metadata: {
+      memory_source: 'explicit',
+      memory_key: 'tech-stack',
+      memory_status: 'active',
+      origin: 'user',
+      priority: 140,
+      memory_created_at: localDateTime(-45),
+      session_id: '1',
+    },
   },
   {
-    id: 2,
-    key: null,
+    id: '2',
     content: '部署走 GitHub Actions 构建镜像并推 GHCR，本地验证用 docker compose。',
-    source: 'manual',
-    sessionId: null,
-    createdAt: localDateTime(-5 * 24 * 60),
-    expiresAt: null,
+    source: 'explicit',
+    key: null,
+    origin: 'manual',
     status: 'ACTIVE',
+    sessionId: null,
+    createdAt: localDateTime(-150),
+    updatedAt: null,
+    expiresAt: null,
+    deletedAt: null,
+    priority: 140,
+    metadata: {
+      memory_source: 'explicit',
+      memory_status: 'active',
+      origin: 'manual',
+      priority: 140,
+      memory_created_at: localDateTime(-150),
+    },
+  },
+  {
+    id: '3',
+    content: '旧车牌号沪A00000（已过期，只用于演示状态筛选）。',
+    source: 'explicit',
+    key: '旧车牌',
+    origin: 'manual',
+    status: 'EXPIRED',
+    sessionId: null,
+    createdAt: localDateTime(-26 * 60),
+    updatedAt: null,
+    expiresAt: localDateTime(-24 * 60),
+    deletedAt: null,
+    priority: 140,
+    metadata: {
+      memory_source: 'explicit',
+      memory_key: '旧车牌',
+      memory_status: 'active',
+      origin: 'manual',
+      priority: 140,
+      memory_created_at: localDateTime(-26 * 60),
+      memory_expires_at: localDateTime(-24 * 60),
+    },
+  },
+  {
+    id: 'p1',
+    content: '语言 用户使用中文交流',
+    source: 'profile',
+    key: '语言',
+    origin: 'profile',
+    status: 'ACTIVE',
+    sessionId: null,
+    createdAt: localDateTime(-30 * 60),
+    updatedAt: null,
+    expiresAt: null,
+    deletedAt: null,
+    priority: 150,
+    metadata: {
+      memory_source: 'profile',
+      memory_key: '语言',
+      memory_status: 'active',
+      origin: 'profile',
+      priority: 150,
+      memory_created_at: localDateTime(-30 * 60),
+    },
+  },
+  {
+    id: 'p2',
+    content: '回答偏好 先给结论，再补必要细节',
+    source: 'profile',
+    key: '回答偏好',
+    origin: 'profile',
+    status: 'ACTIVE',
+    sessionId: null,
+    createdAt: localDateTime(-52 * 60),
+    updatedAt: null,
+    expiresAt: null,
+    deletedAt: null,
+    priority: 150,
+    metadata: {
+      memory_source: 'profile',
+      memory_key: '回答偏好',
+      memory_status: 'active',
+      origin: 'profile',
+      priority: 150,
+      memory_created_at: localDateTime(-52 * 60),
+    },
   },
 ]
 
@@ -738,30 +831,104 @@ async function searchKnowledge(
     .slice(0, topK > 0 ? topK : undefined)
 }
 
+function toMemoryItem(row: Mem0MemoryItem): MemoryItem {
+  return {
+    id: row.id,
+    key: row.key,
+    content: row.content,
+    source: row.origin ?? 'manual',
+    sessionId: row.sessionId,
+    createdAt: row.createdAt ?? '',
+    expiresAt: row.expiresAt,
+    status: row.status,
+  }
+}
+
 async function listMemories(status = 'active', limit = 100): Promise<MemoryItem[]> {
   const target = status.toUpperCase()
-  return memoryRows.filter((row) => row.status === target).slice(0, limit)
+  return mem0Rows
+    .filter((row) => row.source === 'explicit' && row.status === target)
+    .slice(0, limit)
+    .map(toMemoryItem)
 }
 
 async function createMemory(content: string, key?: string): Promise<MemoryItem> {
   const trimmed = key?.trim()
-  memoryRows = memoryRows.filter((row) => !trimmed || row.key !== trimmed)
-  const row: MemoryItem = {
-    id: Math.max(0, ...memoryRows.map((m) => m.id)) + 1,
-    key: trimmed ? trimmed : null,
-    content,
-    source: 'manual',
-    sessionId: null,
-    createdAt: localDateTime(0),
-    expiresAt: null,
-    status: 'ACTIVE',
+  const now = localDateTime(0)
+  if (trimmed) {
+    mem0Rows = mem0Rows.map((row) =>
+      row.source === 'explicit' && row.key === trimmed && row.status === 'ACTIVE'
+        ? {
+            ...row,
+            status: 'DELETED',
+            deletedAt: now,
+            metadata: {
+              ...row.metadata,
+              memory_status: 'deleted',
+              memory_deleted_at: now,
+              memory_updated_at: now,
+            },
+          }
+        : row,
+    )
   }
-  memoryRows.unshift(row)
-  return row
+  const nextId = String(Math.max(0, ...mem0Rows.map((row) => Number(row.id) || 0)) + 1)
+  const row: Mem0MemoryItem = {
+    id: nextId,
+    content,
+    source: 'explicit',
+    key: trimmed ?? null,
+    origin: 'manual',
+    status: 'ACTIVE',
+    sessionId: null,
+    createdAt: now,
+    updatedAt: now,
+    expiresAt: null,
+    deletedAt: null,
+    priority: 140,
+    metadata: {
+      memory_source: 'explicit',
+      ...(trimmed ? { memory_key: trimmed } : {}),
+      memory_status: 'active',
+      origin: 'manual',
+      priority: 140,
+      memory_created_at: now,
+    },
+  }
+  mem0Rows.unshift(row)
+  return toMemoryItem(row)
 }
 
-async function deleteMemory(id: number): Promise<void> {
-  memoryRows = memoryRows.filter((row) => row.id !== id)
+async function deleteMemory(id: string): Promise<void> {
+  const now = localDateTime(0)
+  mem0Rows = mem0Rows.map((row) =>
+    row.id === id && row.source === 'explicit'
+      ? {
+          ...row,
+          status: 'DELETED',
+          deletedAt: now,
+          metadata: {
+            ...row.metadata,
+            memory_status: 'deleted',
+            memory_deleted_at: now,
+            memory_updated_at: now,
+          },
+        }
+      : row,
+  )
+}
+
+async function listPluginMemories(limit = 200): Promise<Mem0MemoriesView> {
+  const items = [...mem0Rows]
+    .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || a.id.localeCompare(b.id))
+    .slice(0, limit)
+  return {
+    enabled: true,
+    reachable: true,
+    items,
+    limit,
+    truncated: mem0Rows.length > limit,
+  }
 }
 
 async function listSkills(): Promise<SkillItem[]> {
@@ -1030,6 +1197,7 @@ export const mockApi: Api = {
   syncKnowledge,
   deleteKbDocument,
   listMemories,
+  listPluginMemories,
   createMemory,
   deleteMemory,
   listSkills,

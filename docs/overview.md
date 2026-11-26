@@ -47,7 +47,8 @@ order: 2
 - **模型路由**：`Agent → llm_route → llm_model`，按 priority 失败切换，管理面可配置
 - **工具**：core 工具、MCP（stdio / HTTP）、声明式 HTTP、sandbox（Docker，Python/Shell/浏览器）；技能按 `skills/<name>/` 注入索引、`load_skill` 取正文；Schema 首轮只给名称、`expand_tool` 再展开
 - **知识**：本地 Markdown 知识库 + pgvector/BM25 混合检索（RAG，可选依赖）
-- **记忆**：会话快照、滚动摘要、用户画像、显式记忆、历史归档召回；插件化长期记忆（mem0，自托管 OSS，默认关闭）
+- **记忆**：会话级内置（快照、滚动摘要、历史归档召回）；用户级长期记忆统一落 mem0（显式记忆 `source=explicit`、自动画像 `source=profile`、对话抽取 `source=auto`；mem0 默认关闭）
+- **mem0 插件记忆页**：Web「记忆」页直接查看插件共享作用域的显式与画像记录；时间线 / 长期记忆 / 事实库三视图、状态筛选与搜索、详情 metadata 和注入预览；显式可补录/软删，画像只读
 - **主动化**：定时任务、Goal 台账、投递 outbox、渠道探活
 - **观测**：`llm_call_log` / `tool_call_log` / `kb_retrieval_log` / `mcp_server_log`，以及 Prometheus 指标
 - **安全**：口令换 HttpOnly Cookie（`X-API-Token` 机器通道）、沙箱隔离、工具最小权限

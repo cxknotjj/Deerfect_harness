@@ -15,6 +15,7 @@ import type {
   KnowledgeSearchConfig,
   KnowledgeSearchHit,
   KnowledgeSyncResult,
+  Mem0MemoriesView,
   MemoryItem,
   PageResult,
   ScheduleItem,
@@ -70,6 +71,7 @@ import {
   knowledgeSearchConfig,
   listKbDocuments,
   listMemories,
+  listPluginMemories,
   listSchedules,
   listSkills,
   reloadCapabilities,
@@ -107,8 +109,9 @@ export interface Api {
   syncKnowledge(): Promise<KnowledgeSyncResult>
   deleteKbDocument(docName: string): Promise<boolean>
   listMemories(status?: string, limit?: number): Promise<MemoryItem[]>
+  listPluginMemories(limit?: number): Promise<Mem0MemoriesView>
   createMemory(content: string, key?: string): Promise<MemoryItem>
-  deleteMemory(id: number): Promise<void>
+  deleteMemory(id: string): Promise<void>
   listSkills(): Promise<SkillItem[]>
   listSchedules(): Promise<ScheduleItem[]>
   deleteSchedule(id: string): Promise<void>
@@ -151,6 +154,7 @@ export const realApi: Api = {
   syncKnowledge,
   deleteKbDocument,
   listMemories,
+  listPluginMemories,
   createMemory,
   deleteMemory,
   listSkills,

@@ -650,69 +650,113 @@ sequenceDiagram
 **测试**：`SessionServiceImplTest`（ID 补齐/裁剪归档）、`ContextAssemblingAdvisorTest`（引用行）、
 `RecallHistoryToolsTest` + `SessionHistoryArchiveServiceTest`（会话隔离 / 条数钳制 / scope=all 跨会话与排序）。
 
-## 5k. 显式记忆：记住 / 忘掉 / 查看（2026-11-07）
+## 5k. 显式记忆：记住 / 忘掉 / 查看（mem0）
 
-> 用户明说「记住…」的事实落 `memory` 表，跨会话注入；与画像（模型推断）分开存、分开注入，
+> 用户明说「记住…」的事实落 mem0 `source=explicit`，跨会话注入；与画像（模型推断）分开存、分开注入，
 > 冲突时以用户明说为准。
 
 ```text
 写入（两条通道，同一服务）
   对话：remember 工具（source=user，sessionId 经 ToolContext 服务端注入）
   CLI / 管理接口：POST /api/memories（source=manual）
-    → MemoryService.remember：同 key 先软删旧条目 → INSERT memory
+    → Mem0MemoryService：内容/key/source 校验
+    → Mem0UserMemoryStore：同 key 先软删旧 active 条目
+    → Mem0Client.addRaw(infer=false, metadata.memory_source=explicit)
   删：forget 工具（id 精确删 / keyword 定位；多命中不删、返回候选）
-      DELETE /api/memories/{id} → 软删 deleted_at（保留审计）
+      DELETE /api/memories/{id} → metadata.memory_status=deleted（保留审计）
 
 注入（PromptAssembler，每轮）
-  ExplicitMemorySectionProvider（order 140，排在画像 150 之前）
-    → activeForInjection：deleted_at IS NULL AND (expires_at IS NULL OR expires_at > now)
+  ExplicitMemorySectionProvider（order 140，排在长期记忆 145 / 画像 150 之前）
+    → activeForInjection：mem0 list → 过滤 explicit + memory_status/memory_deleted_at/memory_expires_at
     → 全量注入 + 条数/字符上限截断，段末声明「冲突以用户明说为准」
 ```
 
-**边界**：全量注入（个人记忆量小），未做按相关度检索；过期/软删靠读取时过滤，不维护状态列、
-也不跑定时清理。`memory` 与 `user-profile` 是两套存储——前者用户声明、后者模型推断，同名不合并，
-靠注入顺序（140 先于 150）+ 段内声明保证显式记忆优先。
+**边界**：全量注入（个人记忆量小），未做按相关度检索；过期/软删靠读取时按 metadata 计算，
+不维护第三份状态表。显式记忆与画像是同一套 mem0 存储的不同 source，注入顺序保证显式记忆优先。
+`app.memory.mem0.enabled=false` 时 remember 抛明确不可用错误、list 返回空。
 
-**测试**：`MemoryServiceImplTest`（同 key 覆盖 / 软删 / 状态判定）、`MemoryToolsTest`（多命中不删）、
-`ExplicitMemorySectionProviderTest`（角色过滤 / 截断 / 优先级）、`MemoryControllerTest`（REST 契约）。
+**测试**：`Mem0MemoryServiceTest`（同 key 覆盖 / 校验 / 关闭降级）、`Mem0UserMemoryStoreTest`（状态计算 / 软删）、
+`MemoryToolsTest`（多命中不删）、`ExplicitMemorySectionProviderTest`（角色过滤 / 截断 / 优先级）、
+`MemoryControllerTest`（REST 契约，id 为 string）。
 
-## 5l. 长期记忆插件：mem0（2026-11-24）
+## 5l. mem0 用户级长期记忆：自动抽取 / 画像 / 迁移（2026-11-25）
 
-> mem0 不替换现有四套记忆，而是通过插件系统新增「跨会话自动提取的事实记忆」。
-> 默认关闭；关闭时无客户端、无注入段、无写入投递。
+> mem0 是用户级长期记忆的唯一存储：`source=explicit`（显式事实）、`source=profile`（自动画像）、
+> `source=auto`（对话自动抽取）。会话级原文、归档与滚动摘要仍留在内置 MySQL/快照，不迁 mem0。
 
 ```text
-插件装配（启动期）
+装配（启动期）
   mem0 服务：plugin-mem0-local/start.ps1（mem0ai + Chroma，无 Docker/Postgres）
+  Mem0Config 始终建 RestClient（base-url/api-key 来自 yaml/环境变量）
   app.memory.mem0.enabled=true
-    → Mem0Config 建 RestClient（超时来自 yaml，X-API-Key 来自 MEM0_API_KEY）
-    → Mem0MemoryPlugin 校验 base-url / api-key / 数值配置，非法则启动失败
-    → PluginRegistry 收集启用插件；同扩展点多实现直接失败
-    → Mem0Section（PromptSection，order 145）随插件段落注入 PromptAssembler
+    → Mem0MemoryPlugin 校验配置；PluginRegistry 收集
+    → Mem0Section（order 145）只召回 memory_source=auto
+  app.memory.profile-enabled=true 且 mem0.enabled=true
+    → UserProfileService / UserProfileSectionProvider 装配
 
-读取（每轮 PromptAssembler，order 145）
+自动读取（每轮 PromptAssembler，order 145）
   Context.userMessage + session.creator → MemoryScope(user, agent, session)
-    → MemoryPlugin.search → mem0 POST /search（top-k 来自 yaml）
+    → MemoryPlugin.search(memory_source=auto)
     → 命中按 max-chars 截断，段末声明「显式记忆 > 长期记忆 > 画像」
     → 空召回/插件缺失/无 creator：空段跳过
 
-写入（仅成功轮，唯一汇合点）
+自动写入（仅成功轮，唯一汇合点）
   TurnPersistence.writeBackBoth
-    → session.creator 取 user_id，session 绑定 Agent 取 agent_id
     → MemoryWriteDispatcher：单线程守护池 + 有界队列 + 同 turnId 去重
-    → MemoryPlugin.remember → mem0 POST /memories（metadata 带 turn_id/channel）
+    → Mem0Client.add(metadata.memory_source=auto)
+
+画像写入（定时扫空闲会话）
+  UserProfileService：游标之后的新消息 → LLM 补丁 → 代码按 key 合并
+    → Mem0ProfileStore.replaceProfile：同 key 更新、缺失新增、消失删除
+    → mem0 source=profile 条目；currentProfile() 直接渲染为 Markdown 视图
+
+旧数据迁移（启动就绪后异步一次）
+  Mem0LegacyMemoryImporter
+    → MySQL memory 表行：metadata.legacy_id=旧 id，重复启动只补缺失
+    → 本地 user-profile.md：仅当 mem0 profile 为空时导入，之后只读迁移输入
 
 降级与观测
-  客户端连接失败/超时/4xx/5xx/非法响应 → WARN + 空结果，对话继续
-  日志 [memory] plugin=mem0 op=search|remember result=... hits=... costMs=...
-  指标 harness.memory.plugin.calls / harness.memory.plugin.latency
+  自动链路连接失败/超时/4xx/5xx/非法响应 → WARN + 空结果，对话继续
+  显式记忆 mem0 关闭 → remember 明确错误，读空
+  画像 mem0 同步失败 → 不推进提炼游标，下轮重试
+  日志 [memory] / [memory-profile] / [memory-migration]；指标 harness.memory.plugin.calls / latency
 ```
 
-**边界**：mem0 自存数据，本项目零迁移；CLI/anonymous 是共享标识，不同 CLI 用户会共享一份记忆。
+**边界**：mem0 自存数据；MySQL `memory` 表保留为迁移源，不再被代码读写，暂不 drop。
+CLI/anonymous 是共享标识，不同 CLI 用户会共享一份用户级记忆。
 
-**测试**：`Mem0ClientTest`（REST 契约 / 错误降级）、`Mem0SectionTest`（注入 / 截断 / 空段）、
-`Mem0MemoryPluginTest`（启停 / 配置校验）、`PluginRegistryTest`（多实现冲突）、
+**测试**：`Mem0ClientTest`（REST 契约 / 错误降级）、`Mem0UserMemoryStoreTest`、`Mem0ProfileStoreTest`、
+`Mem0LegacyMemoryImporterTest`、`Mem0SectionTest`（只召回 auto / 截断 / 空段）、
+`Mem0MemoryPluginTest`（启停 / 配置校验）、`UserProfileServiceTest`（合并 / 增量 / 同步失败不推进）、
 `MemoryWriteDispatcherTest`（去重 / 异常隔离）、`TurnPersistenceMemoryTest`（成功轮写一次）。
+
+## 5m. Web mem0 插件记忆页（2026-11-25）
+
+> 「记忆」页从「只看生效中的显式记忆」改为 mem0 插件检查台：共享作用域的显式 + 画像原始记录，
+> 浏览器不直连 8888，仍由后端做超时、鉴权与状态归一化。
+
+```text
+Web MemoryView
+  → GET /api/memories/plugin?limit=200
+    → MemoryController.plugin（只钳制 limit）
+    → Mem0PluginMemoryService.list
+      → Mem0Client.listResult(default/shared, limit, show_expired=true)
+        → mem0 /memories
+      → 解析 memory_* 时间 → createdAt/updatedAt/expiresAt/deletedAt
+      → Mem0UserMemoryStore.status：DELETED > EXPIRED > ACTIVE
+      → {enabled, reachable, items, limit, truncated}
+  → 页面：三视图（时间线/长期记忆/事实库）× 状态（全部/生效/过期/已删除）× 关键词（正文、key 或会话）
+  → 选中时间线条目 → 右侧详情：来源/状态/key/metadata/注入预览
+  → 显式新增/软删仍走 POST /api/memories、DELETE /api/memories/{id}
+```
+
+**边界**：只读共享作用域 `default/shared`；画像没有删除入口（下一轮提炼会重建）；auto 记录分散在会话
+user/agent 下，首版不聚合；缺失 `memory_created_at` 的旧记录显示「时间未知」，后端排序用 1970 稳定占位。
+单次最多 200 条，达到上限返回 `truncated=true`。mem0 关闭返回 `enabled=false`，不可达返回 `reachable=false`。
+
+**测试**：`Mem0PluginMemoryServiceTest`（来源/状态/截断/不可达）、`MemoryControllerTest`（`/plugin` 视图）、
+`deerfect-web/e2e/resources.spec.ts`（三视图/状态/搜索/详情 metadata/新增/软删/画像只读）。
+
 
 ***
 

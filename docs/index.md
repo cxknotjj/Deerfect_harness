@@ -1,7 +1,7 @@
 ---
 title: "文档导航"
 order: 1
-updated: 2026-11-23
+updated: 2026-11-25
 ---
 
 # 文档导航
@@ -9,7 +9,7 @@ updated: 2026-11-23
 > 项目主入口在仓库根 [README](../README.md)；第一次接触建议先读 [overview.md](./overview.md)，本页是 `docs/` 全量索引。
 > 目录约定：核心架构文档在根层；使用/部署/协议类在 `guides/`；设计文档在 `design/`（只收决策/设计/评估，[README](./design/README.md) 是 ADR 索引；**在途计划在仓库根 `specs/`**）；报告在 `reports/`；历史实现计划与设计 spec 在 `archive/specs/`，一次性开发/运维历史在 `archive/`。
 > 历史设计文档正文里出现的 `docs/superpowers/...` 是 2026-10-30 文档压平前的旧目录，现已合并到 `archive/specs/`；这些存档按「时点记录」保留，不再逐个回填路径。
-> **非文档数据**：`knowledge/**` 是 RAG 知识库语料（含演示错误码，被测试套件引用）、`user-profile/user-profile.md` 是运行时画像数据，两者不是项目文档，不随代码基线更新。
+> **非文档数据**：`knowledge/**` 是 RAG 知识库语料（含演示错误码，被测试套件引用）、`user-profile/user-profile.md` 仅作为旧画像迁移输入（运行时画像已统一落 mem0），两者不是项目文档，不随代码基线更新。
 
 ## 总览
 
@@ -51,7 +51,8 @@ updated: 2026-11-23
 | [design/2026-11-11-external-tools.md](./design/2026-11-11-external-tools.md) | 外部工具三层模型（core / MCP + 声明式 HTTP / skill）与 WMS 收敛 |
 | [design/2026-11-11-cli-terminal-probe.md](./design/2026-11-11-cli-terminal-probe.md) | CLI 终端探测 40 秒阻塞的根因与最终取舍 |
 | [design/2026-11-12-llm-provider-model-routing.md](./design/2026-11-12-llm-provider-model-routing.md) | LLM 供应商 / 模型 / 路由三层模型与 Agent 绑定设计 |
-| [design/2026-11-23-mem0-long-term-memory-design.md](./design/2026-11-23-mem0-long-term-memory-design.md) | mem0 长期记忆扩展设计（与现有三套记忆的边界、自托管 API 对接、身份映射与写入钩子） |
+| [design/2026-11-23-mem0-long-term-memory-design.md](./design/2026-11-23-mem0-long-term-memory-design.md) | mem0 长期记忆扩展设计（历史版本；用户级统一结论见 2026-11-25 ADR） |
+| [design/2026-11-25-user-memory-unified-mem0.md](./design/2026-11-25-user-memory-unified-mem0.md) | 用户级长期记忆统一到 mem0（显式 + 画像 + 自动抽取；会话级仍内置；迁移与关闭行为） |
 | [design/2026-11-24-plugin-mechanism.md](./design/2026-11-24-plugin-mechanism.md) | 插件机制与长期记忆扩展点（ADR：为什么不是 SPI/热插拔、为什么收敛到 writeBackBoth） |
 | [design/2026-11-23-xiaohongshu-ops-feasibility.md](./design/2026-11-23-xiaohongshu-ops-feasibility.md) | 小红书自动运维可行性（官方 API vs 浏览器 MCP、为何不是渠道、定时触发 + Agent 执行 + 独立 adapter、core 零业务耦合） |
 | [design/README.md](./design/README.md) | 设计文档索引（ADR）：类型、状态、结论与替代方案 |
@@ -63,7 +64,7 @@ updated: 2026-11-23
 | [guides/api.md](./guides/api.md) | REST 接口全表与知识库管理页 |
 | [guides/cli.md](./guides/cli.md) | CLI 命令（/agent、/goal、/resume 等） |
 | [guides/knowledge-rag.md](./guides/knowledge-rag.md) | RAG 知识库配置（[EN](./guides/knowledge-rag.en.md)） |
-| [guides/mem0-memory.md](./guides/mem0-memory.md) | 长期记忆插件（mem0 自托管接入、开关、作用域、排障） |
+| [guides/mem0-memory.md](./guides/mem0-memory.md) | 用户级长期记忆（mem0 explicit/profile/auto、开关、迁移、Web 记忆页、关闭行为、排障） |
 | [guides/mcp-tools.md](./guides/mcp-tools.md) | MCP 工具接入（多 server、mcp-config.json） |
 | [guides/wms-mcp.md](./guides/wms-mcp.md) | WMS 仓储查询 MCP 适配（独立 adapter、只读工具集、双侧鉴权） |
 | [guides/qq-channel.md](./guides/qq-channel.md) | QQ 机器人接入（NapCat HTTP 模式） |

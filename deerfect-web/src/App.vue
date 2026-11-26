@@ -180,12 +180,14 @@ const navCounts = ref<Partial<Record<PageId, number>>>({})
 async function loadNavCounts(): Promise<void> {
   const [kb, mem, skills] = await Promise.allSettled([
     api.listKbDocuments(1, 1),
-    api.listMemories('active', 200),
+    api.listPluginMemories(200),
     api.listSkills(),
   ])
   navCounts.value = {
     knowledge: kb.status === 'fulfilled' ? kb.value.total : 0,
-    memory: mem.status === 'fulfilled' ? mem.value.length : 0,
+    memory: mem.status === 'fulfilled'
+      ? mem.value.items.filter((item) => item.status === 'ACTIVE').length
+      : 0,
     skills: skills.status === 'fulfilled' ? skills.value.length : 0,
   }
 }

@@ -4,6 +4,7 @@ defineProps<{
   eyebrow: string
   title: string
   sub: string
+  badge?: string
 }>()
 </script>
 
@@ -11,7 +12,10 @@ defineProps<{
   <header class="res-head">
     <div class="res-head-text">
       <span class="res-eyebrow">{{ eyebrow }}</span>
-      <h1 class="res-title">{{ title }}</h1>
+      <div class="res-title-line">
+        <h1 class="res-title">{{ title }}</h1>
+        <span v-if="badge" class="res-title-badge">{{ badge }}</span>
+      </div>
       <p class="res-sub">{{ sub }}</p>
     </div>
     <div class="res-head-actions">

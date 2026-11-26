@@ -11,6 +11,7 @@ import type {
   KnowledgeSearchConfig,
   KnowledgeSearchHit,
   KnowledgeSyncResult,
+  Mem0MemoriesView,
   MemoryItem,
   PageResult,
   ScheduleItem,
@@ -87,8 +88,13 @@ export function createMemory(content: string, key?: string): Promise<MemoryItem>
 }
 
 /** 软删一条记忆（DELETE /api/memories/{id}；保留审计，不再注入） */
-export function deleteMemory(id: number): Promise<void> {
+export function deleteMemory(id: string): Promise<void> {
   return requestVoid(`/api/memories/${id}`, 'DELETE')
+}
+
+/** mem0 插件记录只读视图（GET /api/memories/plugin?limit=200） */
+export function listPluginMemories(limit = 200): Promise<Mem0MemoriesView> {
+  return request(`/api/memories/plugin?limit=${limit}`)
 }
 
 /* ---------- 技能 ---------- */

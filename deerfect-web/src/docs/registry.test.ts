@@ -47,7 +47,7 @@ describe('文档注册表', () => {
     const markdown = docMarkdown('index.md')
     expect(markdown).toContain('## 项目约束')
     expect(markdown?.startsWith('---')).toBe(false)
-    expect(findDoc('index.md')?.updated).toBe('2026-11-23')
+    expect(findDoc('index.md')?.updated).toBe('2026-11-25')
     expect(findDoc('guides/setup.md')?.title).toBeTruthy()
     // 没有 front-matter 的文档用本地文件修改日期，保证每篇都有「更新」
     expect(findDoc('guides/setup.md')?.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/)

@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 
 /**
  * 资源面导航冒烟（mock 模式）：侧栏分组/徽标/系统诊断、五个新页面的真实 mock 数据、
- * 记忆写入后徽标联动、外观分段控件、通栏「新会话」入口。
+ * mem0 记忆台（spec:003）的时间线/长期记忆/事实库、搜索、详情 metadata 与显式管理、外观分段控件、通栏「新会话」入口。
  * 不依赖后端：VITE_USE_MOCK=true 由 playwright.config.ts 的 webServer 注入。
  */
 
@@ -51,9 +51,9 @@ test.describe('资源面导航', () => {
       await expect(page.getByTestId(`nav-${id}`)).toBeVisible()
     }
     await expect(page.locator('.nav-group-label')).toHaveText(['核心', '连接', '观测', '系统'])
-    // mock 台账：4 篇文档 / 2 条记忆 / 3 个技能
+    // mock 台账：4 篇文档 / 4 条生效 mem0 记忆 / 3 个技能
     await expect(page.getByTestId('nav-knowledge')).toContainText('4')
-    await expect(page.getByTestId('nav-memory')).toContainText('2')
+    await expect(page.getByTestId('nav-memory')).toContainText('4')
     await expect(page.getByTestId('nav-skills')).toContainText('3')
     await expect(page.locator('.nav-health')).toContainText('在线')
   })
@@ -89,17 +89,67 @@ test.describe('资源面导航', () => {
     await expect(page.locator('.mcp-card').first()).toContainText('tavily')
   })
 
-  test('记忆新增写入后侧栏徽标同步', async ({ page }) => {
+  test('mem0 记忆页：时间线/长期记忆/事实库、筛选搜索与详情管理', async ({ page }) => {
     await page.goto('/')
     await page.getByTestId('nav-memory').click()
-    await expect(page.locator('.res-row')).toHaveCount(2)
 
+    // 标题、时间线与统计：总 5 / 显式 3 / 画像 2 / 生效 4
+    await expect(page.locator('.res-title')).toHaveText('mem0 记忆')
+    await expect(page.locator('.mem0-entry')).toHaveCount(5)
+    await expect(page.locator('.mem0-stat-value')).toHaveText(['5', '3', '2', '4'])
+    await expect(page.locator('.mem0-detail')).toBeVisible()
+    await expect(page.locator('.mem0-metadata')).toContainText('memory_source')
+
+    // 三个视图：时间线全部、长期记忆只看显式、事实库只看画像
+    await page.getByTestId('mem0-tab-long-term').click()
+    await expect(page.locator('.mem0-entry')).toHaveCount(3)
+    await page.getByTestId('mem0-tab-facts').click()
+    await expect(page.locator('.mem0-entry')).toHaveCount(2)
+    await expect(page.locator('.mem0-readonly')).toHaveText('画像只读')
+    await expect(page.locator('.mem0-detail-delete')).toHaveCount(0)
+    await page.getByTestId('mem0-tab-timeline').click()
+    await expect(page.locator('.mem0-entry')).toHaveCount(5)
+
+    // 状态筛选：全部 5、生效 4、已过期 1、已删除空态
+    await page.getByTestId('mem0-status').selectOption('active')
+    await expect(page.locator('.mem0-entry')).toHaveCount(4)
+    await page.getByTestId('mem0-status').selectOption('expired')
+    await expect(page.locator('.mem0-entry')).toHaveCount(1)
+    await page.getByTestId('mem0-status').selectOption('deleted')
+    await expect(page.locator('.mem0-entry')).toHaveCount(0)
+    await expect(page.locator('.res-empty-title')).toHaveText('没有符合筛选条件的记录')
+    await page.getByTestId('mem0-status').selectOption('all')
+
+    // 搜索按正文、key 或会话号命中
+    await page.getByLabel('搜索记忆').fill('tech-stack')
+    await expect(page.locator('.mem0-entry')).toHaveCount(1)
+    await page.getByLabel('搜索记忆').fill('')
+    await expect(page.locator('.mem0-entry')).toHaveCount(5)
+
+    // 选中另一条记录后，详情与 metadata 联动
+    await page.locator('.mem0-entry').filter({ hasText: '部署走 GitHub Actions' }).click()
+    await expect(page.locator('.mem0-detail-content')).toContainText('部署走 GitHub Actions')
+    await expect(page.locator('.mem0-detail-id')).toHaveText('2')
+    await expect(page.locator('.mem0-metadata')).toContainText('memory_source')
+
+    // 新增显式记忆：详情切换到新记录，徽标 +1
+    await page.getByRole('button', { name: '+ 新增显式记忆' }).click()
     await page.getByLabel('记忆内容').fill('前端不引入组件库')
     await page.getByLabel('记忆标签').fill('ui')
-    await page.getByRole('button', { name: '记住' }).click()
+    await page.getByRole('button', { name: '写入插件' }).click()
 
-    await expect(page.locator('.res-row')).toHaveCount(3)
-    await expect(page.getByTestId('nav-memory')).toContainText('3')
+    await expect(page.locator('.mem0-entry')).toHaveCount(6)
+    await expect(page.getByTestId('nav-memory')).toContainText('5')
+    await expect(page.locator('.mem0-detail-content')).toContainText('前端不引入组件库')
+
+    // 详情里软删：二次确认后从生效集合移除；画像始终没有删除入口
+    await page.locator('.mem0-detail-delete').click()
+    await page.getByRole('button', { name: '确认删除' }).click()
+    await expect(page.getByTestId('nav-memory')).toContainText('4')
+
+    await page.getByTestId('mem0-status').selectOption('deleted')
+    await expect(page.locator('.mem0-entry')).toHaveCount(1)
+    await expect(page.locator('.mem0-entry')).toContainText('前端不引入组件库')
   })
 
   test('URL 路由：干净路径、刷新保持、前进后退与非法路径回落', async ({ page }) => {
@@ -152,7 +202,7 @@ test.describe('资源面导航', () => {
     await expect(metaBar).toContainText('group 概览')
     await expect(metaBar).toContainText('order 01')
     await expect(metaBar).toContainText('lang zh')
-    await expect(metaBar).toContainText('更新 2026-11-23')
+    await expect(metaBar).toContainText('更新 2026-11-25')
 
     // 正文来自打包的 index.md：表格与「项目约束」段落
     await expect(page.locator('.docs-md table').first()).toBeVisible()
